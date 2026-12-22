@@ -7,6 +7,13 @@ All notable changes to meowcaller, tracked per module. Format loosely follows
 
 ## [Unreleased]
 
+### build
+
+- Tracks `go.mau.fi/whatsmeow` instead of `github.com/polymorfa/hypermeow`:
+  the imports are swapped back with no code change, and the examples build
+  again. The `e2e` module stays on hypermeow because its Barback harness needs
+  `Client.SocketConfig`.
+
 ### signaling/group — `implemented`
 
 - `BuildActiveGroupAccept` takes a `video` flag, and answering a video group
