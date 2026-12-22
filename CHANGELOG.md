@@ -10,9 +10,10 @@ All notable changes to meowcaller, tracked per module. Format loosely follows
 ### build
 
 - Tracks `go.mau.fi/whatsmeow` instead of `github.com/polymorfa/hypermeow`:
-  the imports are swapped back with no code change, and the examples build
-  again. The `e2e` module stays on hypermeow because its Barback harness needs
-  `Client.SocketConfig`.
+  the imports are swapped back with no library code change, and the examples
+  build again. The `e2e` Barback harness, which used hypermeow's
+  `Client.SocketConfig`, now sends the chat socket to Barback through the
+  client's websocket HTTP client and swaps in Barback's root key for the test.
 
 ### signaling/group — `implemented`
 

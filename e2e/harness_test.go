@@ -18,12 +18,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/polymorfa/hypermeow"
-	"github.com/polymorfa/hypermeow/store/sqlstore"
-	"github.com/polymorfa/hypermeow/types/events"
-	waLog "github.com/polymorfa/hypermeow/util/log"
 	"github.com/purpshell/meowcaller"
 	"github.com/rs/zerolog"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
 	_ "modernc.org/sqlite"
 )
 
@@ -130,6 +130,12 @@ func startBarback(t *testing.T) *barbackServer {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("barback did not print its root key:\n%s", s.logs.String())
 	}
+	// whatsmeow verifies the Noise certificate chain against a package-level key, so
+	// Barback's root key is swapped in for the test and restored afterwards. The e2e
+	// tests do not run in parallel.
+	waCertPubKey := whatsmeow.WACertPubKey
+	whatsmeow.WACertPubKey = s.rootKey
+	t.Cleanup(func() { whatsmeow.WACertPubKey = waCertPubKey })
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", s.port))
@@ -145,6 +151,19 @@ func startBarback(t *testing.T) *barbackServer {
 	return s
 }
 
+// websocketClient sends a client's chat socket to Barback. whatsmeow always dials
+// wss://web.whatsapp.com/ws/chat; Barback runs with --no-tls, so the TLS dial is
+// replaced with a plain TCP connection to its port.
+func (s *barbackServer) websocketClient() *http.Client {
+	addr := fmt.Sprintf("127.0.0.1:%d", s.port)
+	var dialer net.Dialer
+	return &http.Client{Transport: &http.Transport{
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp", addr)
+		},
+	}}
+}
+
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -152,7 +171,7 @@ func envOr(k, def string) string {
 	return def
 }
 
-// peer is one paired hypermeow client with a meowcaller client on top.
+// peer is one paired whatsmeow client with a meowcaller client on top.
 type peer struct {
 	name string
 	wa   *whatsmeow.Client
@@ -173,12 +192,9 @@ func (s *barbackServer) pairPeer(t *testing.T, name string, opts ...meowcaller.O
 	}
 	device := container.NewDevice()
 	cli := whatsmeow.NewClient(device, waLog.Noop)
-	authority := s.rootKey
-	cli.SocketConfig = &whatsmeow.SocketConfig{
-		URL:                       fmt.Sprintf("ws://127.0.0.1:%d/ws/chat", s.port),
-		Origin:                    "https://web.whatsapp.com",
-		NoiseCertificateAuthority: &authority,
-	}
+	socketClient := s.websocketClient()
+	cli.SetPreLoginHTTPClient(socketClient)
+	cli.SetWebsocketHTTPClient(socketClient)
 	var logger zerolog.Logger
 	if os.Getenv("MEOWCALLER_E2E_LOG") != "" {
 		logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).With().Str("peer", name).Timestamp().Logger().Level(zerolog.DebugLevel)
